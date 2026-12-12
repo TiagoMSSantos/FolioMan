@@ -351,7 +351,7 @@ jobs:
       # (#846) The CLI as a prebuilt binary. `cargo install` compiled it on every cold cache, 126s of
       # (#841)'s first 296s run, which made wasm the slowest job on each Cargo.lock bump, and spent
       # ~10s confirming it on a warm one.
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: wasm-bindgen@0.2.130   # = web/engine's pin
       - run: |
@@ -374,7 +374,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           # (#354) Unversioned: it follows the action's pin. If an advisory-database format change
           # reds this job before Dependabot's monthly bump, bump the action; never pin the tool back.
@@ -391,7 +391,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-deny
       - run: cargo deny check
@@ -522,7 +522,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: rustup component add llvm-tools-preview
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-llvm-cov   # (#354) follows the action's pin (0.9.1 at v2.87.20)
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -800,7 +800,7 @@ jobs:
       # push that changed nothing it grades. Bump it on purpose, here and in mutation-census.yml
       # together, and re-prove with a census dispatch. PROVEN on 51ce484: census run 36229966422
       # (src/core.rs, convert_price) installed 27.1.0 and graded 18 caught, 0 missed, as before.
-      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-mutants@27.1.0
       # (#596) Did this push change src/? The cache step's save-if reads the answer, and an action's
