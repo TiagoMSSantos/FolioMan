@@ -3794,6 +3794,17 @@ pub fn parse_pt_series(d: &Value) -> BTreeMap<i32, f64> {
         // (#943) `get`, not `[..4]`: a fourth byte inside a multi-byte char panicked the slice
         if let (Some(Ok(year)), Some(rate)) = (date.get(..4).map(|y| y.parse::<i32>()), v.as_f64())
         {
+            // (2026-12-20) A year-over-year rate computed off a non-negative price index is
+            // `(x/y - 1) * 100 >= -100`, and exactly -100 only when the current index reads as 0.
+            // That is the feed's "no value" sentinel, not a rate: BPstat's PT CPI series now opens
+            // at 1949-12-31 carrying -100.0, because there is no 1948 month to compare against.
+            // Read as a rate it failed the drift net's (-20, 50) plausibility band in
+            // `inflation_pt_parses` and would have shown 1949 as -100% inflation on screen.
+            // Dropping the sentinel keeps the band honest - a real drift still lands inside it and
+            // still fails, which is what the net is for. Non-finite values go for the same reason.
+            if !rate.is_finite() || rate <= -100.0 {
+                continue;
+            }
             out.insert(year, rate); // ascending -> later month of a year wins
         }
     }
@@ -12503,6 +12514,25 @@ mod tests {
         assert_eq!(intraday_pct(&[0.0, 5.0], 1), None);
         assert_eq!(intraday_pct(&[5.0], 1), None);
         assert_eq!(intraday_pct(&[4.0, 5.0], 1), Some(25.0));
+    }
+
+    /// (2026-12-20) The feed's "no value" sentinel is dropped, not carried as a rate. BPstat's PT CPI
+    /// series opens 1949-12-31 with -100.0 (no 1948 month to compare against); a year-over-year rate off
+    /// a non-negative index cannot fall below -100, so -100.0 is the sentinel. Keeping it failed
+    /// `inflation_pt_parses` on the (-20, 50) plausibility band and would print 1949 as -100% inflation.
+    #[test]
+    fn parse_pt_series_drops_the_no_value_sentinel() {
+        let pt = serde_json::json!({
+            "dimension": {"reference_date": {"category": {"index": ["1949-12-31", "1950-12-31", "1951-12-31"]}}},
+            "value": [-100.0, 0.9, 11.0]
+        });
+        assert_eq!(parse_pt_series(&pt), BTreeMap::from([(1950, 0.9), (1951, 11.0)]));
+        // a value below the floor is dropped too, and a NaN never reaches the map
+        let bad = serde_json::json!({
+            "dimension": {"reference_date": {"category": {"index": ["2024-12-31", "2025-12-31"]}}},
+            "value": [-150.0, null]
+        });
+        assert!(parse_pt_series(&bad).is_empty());
     }
 
     /// A BPstat date shorter than a year is skipped, not sliced: only the full date lands in the map.
