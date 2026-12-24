@@ -2709,17 +2709,39 @@ pub async fn enrich_profile(client: &Client, urls: &Urls, quotes: &mut [core::Qu
             },
             _ => None,
         };
-        for sym in &due {
-            let url = |u: &str| u.replace("{sym}", &sym.replace('-', "."));
-            let (pu, tu, su) = (url(&urls.nasdaq_profile), url(&urls.nasdaq_target), url(&urls.nasdaq_summary));
-            let (company, target, summary) = (get_json(client, &pu).await, get_json(client, &tu).await, get_json(client, &su).await);
-            let answered = company.is_some() && target.is_some() && summary.is_some() && shorts.is_some();
-            let short = shorts.as_ref().and_then(|m| m.get(&finra(sym)).copied());
-            let fresh = profile_of(&company.unwrap_or_default(), &target.unwrap_or_default(), &summary.unwrap_or_default(), short);
+        // Due names are fetched CONCURRENTLY, not serially: a cold or stale cache left hundreds due,
+        // each costing three 15 s Nasdaq GETs, so the lane serialized into hours and the Pages job hit
+        // its 45-min ceiling before the cache write ran -- and the cancel skipped the save, so the next
+        // run met the same due list. get_json paces every launch, so the fan-out stays rate-bounded.
+        let names_ref = &names;
+        let shorts_ref = &shorts;
+        let fetched: Vec<(String, core::Profile, Option<String>, bool)> = {
+            let cache_ref = &cache;
+            stream::iter(due)
+                .map(|sym| async move {
+                    let url = |u: &str| u.replace("{sym}", &sym.replace('-', "."));
+                    let (pu, tu, su) = (url(&urls.nasdaq_profile), url(&urls.nasdaq_target), url(&urls.nasdaq_summary));
+                    let (company, target, summary) =
+                        tokio::join!(get_json(client, &pu), get_json(client, &tu), get_json(client, &su));
+                    let answered = company.is_some() && target.is_some() && summary.is_some() && shorts_ref.is_some();
+                    let short = shorts_ref.as_ref().and_then(|m| m.get(&sym.replace(['-', '.'], "")).copied());
+                    let fresh = profile_of(&company.unwrap_or_default(), &target.unwrap_or_default(), &summary.unwrap_or_default(), short);
+                    let old_site = cache_ref.get(&sym).and_then(|(_, p)| p.site.clone());
+                    let mut site = fresh.site.clone().or(old_site);
+                    if site.is_none() {
+                        site = wiki_site(client, urls, names_ref.get(&sym).map_or(sym.as_str(), String::as_str)).await;
+                    }
+                    (sym, fresh, site, answered)
+                })
+                .buffer_unordered(fetch_concurrency())
+                .collect()
+                .await
+        };
+        for (sym, fresh, site, answered) in fetched {
             let row = cache.entry(sym.clone()).or_default();
             let old = std::mem::take(&mut row.1);
             row.1 = core::Profile {
-                site: fresh.site.or(old.site),
+                site,
                 short_shares: if shorts.is_some() { fresh.short_shares } else { old.short_shares },
                 target_pct: fresh.target_pct.or(old.target_pct),
                 analysts: fresh.analysts.or(old.analysts),
@@ -2727,10 +2749,6 @@ pub async fn enrich_profile(client: &Client, urls: &Urls, quotes: &mut [core::Qu
                 about: fresh.about.or(old.about),
                 ..Default::default()
             };
-            if row.1.site.is_none() {
-                // shortcut: a refused Wikipedia lookup leaves the name unlinked for the cache week
-                row.1.site = wiki_site(client, urls, names.get(sym).map_or(sym.as_str(), String::as_str)).await;
-            }
             if answered {
                 row.0 = today.to_string();
             } else {
