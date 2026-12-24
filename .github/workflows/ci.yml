@@ -353,7 +353,7 @@ jobs:
       # ~10s confirming it on a warm one.
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: wasm-bindgen@0.2.130   # = web/engine's pin
+          tool: wasm-bindgen@0.2.131   # = web/engine's pin
       - run: |
           cargo build --locked --release --target wasm32-unknown-unknown --manifest-path web/engine/Cargo.toml --target-dir target
           wasm-bindgen --target web --out-dir "${RUNNER_TEMP}/site/engine" target/wasm32-unknown-unknown/release/folioman_engine.wasm
